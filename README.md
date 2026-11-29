@@ -55,8 +55,8 @@ https://raw.githubusercontent.com/HormonyTech/VpnDlyaHavenVpn/main/HappVPNConfig
 
 В репозитории есть скрипт `ping_check.py`, который проверяет реальную работоспособность каждого VLESS-сервера через `Xray-core` (`via proxy GET` на `cp.cloudflare.com/generate_204`):
 
-- **С ПК:** `python ping_check.py`
-- **Прямо с Android-телефона по ADB:** `python ping_check.py --adb`
+- **С ПК:** `python ping_check.py` (с замером скорости: `python ping_check.py --speed`)
+- **Прямо с Android-телефона по ADB:** `python ping_check.py --adb --speed`
 
 ## Источники
 

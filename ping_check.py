@@ -35,6 +35,7 @@ class ServerResult:
     tag: str
     status: str
     latency_ms: int | None
+    speed_mbps: float | None = None
 
 
 def load_lines(source: str) -> list[str]:
@@ -132,8 +133,9 @@ def socks5_http_get(
     timeout: float,
     username: str | None = None,
     password: str = "x",
-) -> tuple[int, int]:
-    """Выполняет HTTP GET через локальный SOCKS5-прокси и возвращает (status_code, latency_ms)."""
+    read_body: bool = False,
+) -> tuple[int, int, float | None]:
+    """Выполняет HTTP GET через локальный SOCKS5-прокси и возвращает (status_code, latency_ms, speed_mbps)."""
     start = time.perf_counter()
     with socket.create_connection(("127.0.0.1", socks_port), timeout=timeout) as sock:
         sock.settimeout(timeout)
@@ -165,15 +167,30 @@ def socks5_http_get(
             f"Connection: close\r\n\r\n"
         ).encode("ascii")
         sock.sendall(http_req)
-        first_line = sock.recv(256).split(b"\r\n", 1)[0].decode("ascii", errors="replace")
+        chunk = sock.recv(4096)
         ms = round((time.perf_counter() - start) * 1000)
+        header_end = chunk.find(b"\r\n\r\n")
+        first_line = chunk.split(b"\r\n", 1)[0].decode("ascii", errors="replace")
         parts = first_line.split()
         code = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else 0
-        return code, ms
+
+        speed_mbps: float | None = None
+        if read_body and 200 <= code < 400:
+            body_start = time.perf_counter()
+            total_bytes = len(chunk) - (header_end + 4) if header_end != -1 else 0
+            while True:
+                data = sock.recv(32768)
+                if not data:
+                    break
+                total_bytes += len(data)
+            elapsed = max(time.perf_counter() - body_start, 0.001)
+            if total_bytes > 0:
+                speed_mbps = round((total_bytes * 8) / (elapsed * 1_000_000), 2)
+        return code, ms, speed_mbps
 
 
 def check_via_proxy(
-    index: int, line: str, xray_path: Path, target_url: str, timeout: float
+    index: int, line: str, xray_path: Path, target_url: str, timeout: float, speed_bytes: int = 0
 ) -> ServerResult | None:
     """Запускает Xray для одного узла и измеряет задержку via proxy GET."""
     match = CONFIG_LINE_RE.match(line.strip())
@@ -225,9 +242,22 @@ def check_via_proxy(
             except OSError:
                 time.sleep(0.02)
 
-        code, ms = socks5_http_get(socks_port, target_host, target_port, target_path, timeout)
+        code, ms, _ = socks5_http_get(socks_port, target_host, target_port, target_path, timeout)
         if 200 <= code < 400:
-            return ServerResult(index, line, proto, host, port, tag, f"OK ({code})", ms)
+            speed_mbps = None
+            if speed_bytes > 0:
+                try:
+                    _, _, speed_mbps = socks5_http_get(
+                        socks_port,
+                        "speed.cloudflare.com",
+                        80,
+                        f"/__down?bytes={speed_bytes}",
+                        max(timeout, 6.0),
+                        read_body=True,
+                    )
+                except Exception:
+                    pass
+            return ServerResult(index, line, proto, host, port, tag, f"OK ({code})", ms, speed_mbps)
         return ServerResult(index, line, proto, host, port, tag, f"FAIL (HTTP {code})", None)
     except Exception as exc:
         return ServerResult(index, line, proto, host, port, tag, f"FAIL ({type(exc).__name__})", None)
@@ -242,7 +272,12 @@ def check_via_proxy(
 
 
 def run_adb_check(
-    config_lines: list[str], adb_path: Path, target_url: str, timeout: float, workers: int
+    config_lines: list[str],
+    adb_path: Path,
+    target_url: str,
+    timeout: float,
+    workers: int,
+    speed_bytes: int = 0,
 ) -> list[ServerResult]:
     """Запускает Xray на подключённом Android-устройстве и проверяет все vless-узлы через его сеть."""
     parsed_target = urllib.parse.urlparse(target_url)
@@ -318,9 +353,23 @@ def run_adb_check(
         def _probe(item: tuple[int, str, str, str, int, str, str]) -> ServerResult:
             idx, raw, proto, host, port, tag, uname = item
             try:
-                code, ms = socks5_http_get(local_port, target_host, target_port, target_path, timeout, username=uname)
+                code, ms, _ = socks5_http_get(local_port, target_host, target_port, target_path, timeout, username=uname)
                 if 200 <= code < 400:
-                    return ServerResult(idx, raw, proto, host, port, tag, f"OK ({code})", ms)
+                    speed_mbps = None
+                    if speed_bytes > 0:
+                        try:
+                            _, _, speed_mbps = socks5_http_get(
+                                local_port,
+                                "speed.cloudflare.com",
+                                80,
+                                f"/__down?bytes={speed_bytes}",
+                                max(timeout, 6.0),
+                                username=uname,
+                                read_body=True,
+                            )
+                        except Exception:
+                            pass
+                    return ServerResult(idx, raw, proto, host, port, tag, f"OK ({code})", ms, speed_mbps)
                 return ServerResult(idx, raw, proto, host, port, tag, f"FAIL (HTTP {code})", None)
             except Exception as exc:
                 return ServerResult(idx, raw, proto, host, port, tag, f"FAIL ({type(exc).__name__})", None)
@@ -351,9 +400,13 @@ def main() -> int:
     parser.add_argument("--adb", action="store_true", help="Проверять через подключённый Android-телефон по ADB")
     parser.add_argument("--adb-bin", default=str(DEFAULT_ADB), help="Путь к adb.exe")
     parser.add_argument("--url", default="http://cp.cloudflare.com/generate_204", help="URL для GET-проверки через прокси")
+    parser.add_argument("--speed", action="store_true", help="Также замерить скорость загрузки (Mbps)")
+    parser.add_argument("--speed-bytes", type=int, default=300000, help="Размер тестовой загрузки в байтах (по умолчанию: 300000)")
     parser.add_argument("-t", "--timeout", type=float, default=3.0, help="Таймаут GET в секундах (по умолчанию: 3.0)")
     parser.add_argument("-w", "--workers", type=int, default=24, help="Количество потоков (по умолчанию: 24)")
     args = parser.parse_args()
+
+    speed_bytes = args.speed_bytes if args.speed else 0
 
     lines = load_lines(args.source)
     config_lines = [line for line in lines if CONFIG_LINE_RE.match(line.strip())]
@@ -366,7 +419,7 @@ def main() -> int:
         if not adb_path.is_file():
             print(f"Не найден adb.exe: {adb_path}", file=sys.stderr)
             return 1
-        results = run_adb_check(config_lines, adb_path, args.url, args.timeout, args.workers)
+        results = run_adb_check(config_lines, adb_path, args.url, args.timeout, args.workers, speed_bytes)
     else:
         xray_path = Path(args.xray)
         if not xray_path.is_file():
@@ -376,7 +429,7 @@ def main() -> int:
         results = []
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             futures = [
-                pool.submit(check_via_proxy, i + 1, line, xray_path, args.url, args.timeout)
+                pool.submit(check_via_proxy, i + 1, line, xray_path, args.url, args.timeout, speed_bytes)
                 for i, line in enumerate(config_lines)
             ]
             for fut in as_completed(futures):
@@ -391,7 +444,8 @@ def main() -> int:
 
     for r in results:
         ping_str = f"{r.latency_ms} ms" if r.latency_ms is not None else r.status
-        print(f"#{r.index:02d} | {ping_str:<18} | {r.host}:{r.port} | {r.tag}")
+        speed_str = f" | {r.speed_mbps:.2f} Mbps" if r.speed_mbps is not None else ""
+        print(f"#{r.index:02d} | {ping_str:<18}{speed_str} | {r.host}:{r.port} | {r.tag}")
 
     print("-" * 70)
     print(f"Всего: {len(results)} | OK (via proxy GET): {ok_count} | FAIL: {fail_count}")
