@@ -301,11 +301,22 @@ def run_adb_check(
         port = int(match.group("port"))
         query = match.group("query") or ""
         tag = urllib.parse.unquote(match.group("tag"))
-        if proto != "vless":
+        if proto != "vless" or port <= 0 or port > 65535:
             results.append(ServerResult(i + 1, line, proto, host, port, tag, f"SKIP ({proto})", None))
             continue
 
         params = {k: v[0] for k, v in urllib.parse.parse_qs(query, keep_blank_values=True).items()}
+        net = params.get("type", "tcp").lower()
+        sec = params.get("security", "none").lower()
+        if net not in {"tcp", "ws", "grpc", "xhttp"} or sec not in {"tls", "reality"}:
+            results.append(ServerResult(i + 1, line, proto, host, port, tag, f"SKIP ({net}/{sec})", None))
+            continue
+        if not re.match(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", user):
+            results.append(ServerResult(i + 1, line, proto, host, port, tag, "SKIP (bad uuid)", None))
+            continue
+        if sec == "reality" and not params.get("pbk"):
+            results.append(ServerResult(i + 1, line, proto, host, port, tag, "SKIP (no pbk)", None))
+            continue
         uname = f"u{i + 1}"
         out_tag = f"out_{i + 1}"
         accounts.append({"user": uname, "pass": "x"})
@@ -346,9 +357,12 @@ def run_adb_check(
         proc = subprocess.Popen(
             [str(adb_path), "shell", "/data/local/tmp/xray run -c /data/local/tmp/xray_cfg.json"],
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
         )
-        time.sleep(0.8)
+        time.sleep(1.2)
+        if proc.poll() is not None:
+            err = (proc.stderr.read() if proc.stderr else b"").decode("utf-8", errors="replace").strip()
+            raise RuntimeError(f"Xray on Android exited: {err[:300]}")
 
         def _probe(item: tuple[int, str, str, str, int, str, str]) -> ServerResult:
             idx, raw, proto, host, port, tag, uname = item
