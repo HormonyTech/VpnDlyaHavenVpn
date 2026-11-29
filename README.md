@@ -10,22 +10,14 @@ https://raw.githubusercontent.com/HormonyTech/VpnDlyaHavenVpn/main/HappVPNConfig
 
 Скопируйте ссылку выше и добавьте её в клиент **Happ** как подписку.
 
-## Актуальный список локаций (37 серверов)
+## Актуальный список локаций (11 рабочих серверов)
 
 | Локация / Группа | Кол-во | Протоколы / Особенности | Работает AI (Gemini) |
 | :--- | :---: | :--- | :---: |
-| `[RU/LTE]` Белые списки РФ и LTE/5G | 12 | VLESS Reality / XHTTP / gRPC / WS, CIDR | Частично (зарубежные узлы) |
-| 🇷🇺 Россия | 2 | VLESS gRPC TLS | Нет |
-| 🇩🇪 Германия | 7 | VLESS Reality / XHTTP TLS | Да |
-| 🇳🇱 Нидерланды | 5 | VLESS XHTTP / gRPC TLS | Да |
+| `[RU/LTE]` Белые списки РФ и LTE/5G | 6 | VLESS Reality / XHTTP / gRPC, CIDR (EU, Сербия, США, Нидерланды) | Да (5 из 6 узлов) |
 | 🇫🇷 Франция | 4 | VLESS XHTTP / TLS | Да |
-| 🇱🇻 Латвия | 2 | VLESS Reality TCP | Да |
-| 🇵🇱 Польша | 1 | VLESS Reality TCP | Да |
-| 🇫🇮 Финляндия | 1 | Hysteria2 | Да |
-| 🇪🇪 Эстония | 1 | VLESS Reality TCP | Да |
-| 🇮🇹 Италия | 1 | VLESS Reality TCP | Да |
-| 🇹🇷 Турция | 1 | VLESS Reality TCP | Да |
-| **Всего** | **37** | **Без дубликатов по `host:port`** | **34+ узлов** |
+| 🇳🇱 Нидерланды | 1 | VLESS XHTTP TLS | Да |
+| **Всего** | **11** | **Все проверены через `via proxy GET`** | **10+ узлов** |
 
 ## Источники
 
