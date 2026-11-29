@@ -10,19 +10,13 @@ https://raw.githubusercontent.com/HormonyTech/VpnDlyaHavenVpn/main/HappVPNConfig
 
 Скопируйте ссылку выше и добавьте её в клиент **Happ** как подписку.
 
-## Актуальный список локаций (28 серверов)
+## Актуальный список локаций (4 проверенных сервера)
 
 | Локация / Группа | Кол-во | Протоколы / Особенности | Работает AI (Gemini) |
 | :--- | :---: | :--- | :---: |
-| `[RU/LTE]` Белые списки РФ и LTE/5G | 9 | VLESS Reality / XHTTP / gRPC / WS, CIDR | Частично (зарубежные узлы) |
-| 🇷🇺 Россия | 2 | VLESS gRPC TLS | Нет |
-| 🇩🇪 Германия | 7 | VLESS Reality / XHTTP TLS | Да |
-| 🇳🇱 Нидерланды | 5 | VLESS XHTTP / gRPC TLS | Да |
-| 🇱🇻 Латвия | 2 | VLESS Reality TCP | Да |
-| 🇫🇮 Финляндия | 1 | Hysteria2 | Да |
-| 🇪🇪 Эстония | 1 | VLESS Reality TCP | Да |
-| 🇮🇹 Италия | 1 | VLESS Reality TCP | Да |
-| **Всего** | **28** | **Без дубликатов по `host:port`** | **25+ узлов** |
+| `[RU/LTE]` Белые списки РФ и LTE/5G | 3 | VLESS Reality / XHTTP / gRPC, CIDR | Да (Нидерланды) |
+| 🇳🇱 Нидерланды | 1 | VLESS XHTTP TLS | Да |
+| **Всего** | **4** | **Проверены на мобильной сети (без `н/д`)** | **3+ узла** |
 
 ## Источники
 
