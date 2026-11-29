@@ -89,13 +89,14 @@ def build_xray_outbound(user: str, host: str, port: int, params: dict[str, str])
         if params.get("extra"):
             try:
                 extra_obj = json.loads(params["extra"])
-                # Xray ожидает int для целочисленных полей, даже если в URL записано 100.0
-                for key in ("scMaxBufferedPosts",):
-                    if isinstance(extra_obj.get(key), float):
-                        extra_obj[key] = int(extra_obj[key])
-                if isinstance(extra_obj.get("xmux"), dict) and isinstance(extra_obj["xmux"].get("maxConnections"), float):
-                    extra_obj["xmux"]["maxConnections"] = int(extra_obj["xmux"]["maxConnections"])
-                xhttp_cfg["extra"] = extra_obj
+                if isinstance(extra_obj, dict):
+                    # Xray ожидает int для целочисленных полей, даже если в URL записано 100.0
+                    for key in ("scMaxBufferedPosts",):
+                        if isinstance(extra_obj.get(key), float):
+                            extra_obj[key] = int(extra_obj[key])
+                    if isinstance(extra_obj.get("xmux"), dict) and isinstance(extra_obj["xmux"].get("maxConnections"), float):
+                        extra_obj["xmux"]["maxConnections"] = int(extra_obj["xmux"]["maxConnections"])
+                    xhttp_cfg["extra"] = extra_obj
             except json.JSONDecodeError:
                 pass
         stream["xhttpSettings"] = xhttp_cfg
