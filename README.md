@@ -60,5 +60,6 @@ https://raw.githubusercontent.com/HormonyTech/VpnDlyaHavenVpn/main/HappVPNConfig
 
 ## Источники
 
-- Основная база: `HormonyTech/VpnDlyaHavenVpn`
+- **Прямая связь / поддержка:** Telegram [`@winsfuck`](https://t.me/winsfuck)
+- **Основная база:** `HormonyTech/VpnDlyaHavenVpn`
 - Белые списки РФ и мобильные узлы: `igareck/vpn-configs-for-russia`, `Andrejewild/vless-free-keys-russia`, `flaafix/AetrisVPN`
