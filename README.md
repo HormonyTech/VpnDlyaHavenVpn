@@ -28,3 +28,4 @@ https://raw.githubusercontent.com/HormonyTech/VpnDlyaHavenVpn/main/HappVPNConfig
 
 - Основная база: `HormonyTech/VpnDlyaHavenVpn`
 - Белые списки РФ (Mobile / CIDR): `igareck/vpn-configs-for-russia` (`Vless-Reality-White-Lists-Rus-Mobile.txt`)
+- Пометка `⚡` в названии сервера обозначает быстрые протоколы с минимальными задержками (`Hysteria2` и `VLESS Reality TCP / XHTTP`).
