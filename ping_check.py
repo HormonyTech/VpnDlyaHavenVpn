@@ -75,7 +75,6 @@ def build_xray_outbound(user: str, host: str, port: int, params: dict[str, str])
         tls_cfg: dict = {
             "serverName": sni,
             "fingerprint": fp,
-            "allowInsecure": params.get("allowInsecure") == "1" or params.get("insecure") == "1",
         }
         if alpn:
             tls_cfg["alpn"] = alpn
