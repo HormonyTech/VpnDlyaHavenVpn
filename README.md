@@ -10,16 +10,17 @@ https://raw.githubusercontent.com/HormonyTech/VpnDlyaHavenVpn/main/HappVPNConfig
 
 Скопируйте ссылку выше и добавьте её в клиент **Happ** как подписку.
 
-## Актуальный список локаций (4 проверенных сервера)
+## Актуальный список локаций (16 серверов)
 
 | Локация / Группа | Кол-во | Протоколы / Особенности | Работает AI (Gemini) |
 | :--- | :---: | :--- | :---: |
-| `[RU/LTE]` Белые списки РФ и LTE/5G | 3 | VLESS Reality / XHTTP / gRPC, CIDR | Да (Нидерланды) |
+| `[RU/LTE]` Проверенные РФ / Белые списки | 3 | VLESS Reality / XHTTP / gRPC, CIDR | Да (Нидерланды) |
 | 🇳🇱 Нидерланды | 1 | VLESS XHTTP TLS | Да |
-| **Всего** | **4** | **Проверены на мобильной сети (без `н/д`)** | **3+ узла** |
+| `⚡ [RU/LTE]` Anycast CDN (21–40 ms) | 12 | VLESS TLS / Anycast (SE / FI / US / CA) | Да |
+| **Всего** | **16** | **Отобраны и пропингованы с GitHub** | **15+ узлов** |
 
 ## Источники
 
 - Основная база: `HormonyTech/VpnDlyaHavenVpn`
-- Белые списки РФ (Mobile / CIDR): `igareck/vpn-configs-for-russia` (`Vless-Reality-White-Lists-Rus-Mobile.txt`)
+- Белые списки РФ и мобильные Anycast-узлы: `igareck/vpn-configs-for-russia` (`Vless-Reality-White-Lists-Rus-Mobile.txt`, `BLACK_VLESS_RUS_mobile.txt`)
 - Пометка `⚡` в названии сервера обозначает быстрые протоколы с минимальными задержками (`Hysteria2` и `VLESS Reality TCP / XHTTP`).
