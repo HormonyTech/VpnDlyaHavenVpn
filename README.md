@@ -2,13 +2,24 @@
 
 Подписка для клиента **Happ** с подборкой серверов под мобильные белые списки РФ (`LTE/5G`, `CIDR`, `VLESS Reality / XHTTP`) и стабильных европейских локаций с поддержкой ИИ (**Gemini**, ChatGPT и др.).
 
-## Ссылка на подписку (Raw)
+## Ссылка на подписку
 
+**Зеркало для РФ (работает без VPN, автообновление с GitHub Pages):**
+```text
+https://hormonytech.github.io/VpnDlyaHavenVpn/HappVPNConfigs.txt
+```
+
+**Резервное CDN-зеркало (jsDelivr, работает без VPN):**
+```text
+https://cdn.jsdelivr.net/gh/HormonyTech/VpnDlyaHavenVpn@main/HappVPNConfigs.txt
+```
+
+**Прямая ссылка GitHub Raw:**
 ```text
 https://raw.githubusercontent.com/HormonyTech/VpnDlyaHavenVpn/main/HappVPNConfigs.txt
 ```
 
-Скопируйте ссылку выше и добавьте её в клиент **Happ** как подписку.
+Скопируйте любую из ссылок выше и добавьте её в клиент **Happ** как подписку.
 
 ## Актуальный список локаций (11 рабочих серверов)
 
