@@ -21,6 +21,7 @@ CONFIG_LINE_RE = re.compile(
     r"^(?P<proto>vless|vmess|trojan|hysteria2|hy2|tuic|ss)://(?P<user>[^@]+)@(?P<host>[^:/?#]+):(?P<port>\d+)(?:\?(?P<query>[^#]*))?#(?P<tag>.*)$"
 )
 DEFAULT_XRAY = Path(__file__).resolve().parent.parent / "xray" / "xray.exe"
+DEFAULT_ADB = Path(__file__).resolve().parent.parent / "adb" / "platform-tools" / "adb.exe"
 DEFAULT_SUB = Path(__file__).with_name("HappVPNConfigs.txt")
 
 
@@ -123,14 +124,32 @@ def build_xray_outbound(user: str, host: str, port: int, params: dict[str, str])
     }
 
 
-def socks5_http_get(socks_port: int, target_host: str, target_port: int, path: str, timeout: float) -> tuple[int, int]:
+def socks5_http_get(
+    socks_port: int,
+    target_host: str,
+    target_port: int,
+    path: str,
+    timeout: float,
+    username: str | None = None,
+    password: str = "x",
+) -> tuple[int, int]:
     """Выполняет HTTP GET через локальный SOCKS5-прокси и возвращает (status_code, latency_ms)."""
     start = time.perf_counter()
     with socket.create_connection(("127.0.0.1", socks_port), timeout=timeout) as sock:
         sock.settimeout(timeout)
-        sock.sendall(b"\x05\x01\x00")
-        if sock.recv(2) != b"\x05\x00":
-            raise OSError("SOCKS5 auth failed")
+        if username is not None:
+            sock.sendall(b"\x05\x01\x02")
+            if sock.recv(2) != b"\x05\x02":
+                raise OSError("SOCKS5 user/pass auth not accepted")
+            u_b = username.encode("ascii")
+            p_b = password.encode("ascii")
+            sock.sendall(b"\x01" + bytes([len(u_b)]) + u_b + bytes([len(p_b)]) + p_b)
+            if sock.recv(2) != b"\x01\x00":
+                raise OSError("SOCKS5 user/pass rejected")
+        else:
+            sock.sendall(b"\x05\x01\x00")
+            if sock.recv(2) != b"\x05\x00":
+                raise OSError("SOCKS5 auth failed")
 
         host_bytes = target_host.encode("ascii")
         req = b"\x05\x01\x00\x03" + bytes([len(host_bytes)]) + host_bytes + target_port.to_bytes(2, "big")
@@ -222,6 +241,104 @@ def check_via_proxy(
         cfg_path.unlink(missing_ok=True)
 
 
+def run_adb_check(
+    config_lines: list[str], adb_path: Path, target_url: str, timeout: float, workers: int
+) -> list[ServerResult]:
+    """Запускает Xray на подключённом Android-устройстве и проверяет все vless-узлы через его сеть."""
+    parsed_target = urllib.parse.urlparse(target_url)
+    target_host = parsed_target.hostname or "cp.cloudflare.com"
+    target_port = parsed_target.port or 80
+    target_path = parsed_target.path or "/generate_204"
+
+    accounts = []
+    outbounds = []
+    rules = []
+    vless_items: list[tuple[int, str, str, str, int, str, str]] = []
+    results: list[ServerResult] = []
+
+    for i, line in enumerate(config_lines):
+        match = CONFIG_LINE_RE.match(line.strip())
+        if not match:
+            continue
+        proto = match.group("proto").lower()
+        user = match.group("user")
+        host = match.group("host")
+        port = int(match.group("port"))
+        query = match.group("query") or ""
+        tag = urllib.parse.unquote(match.group("tag"))
+        if proto != "vless":
+            results.append(ServerResult(i + 1, line, proto, host, port, tag, f"SKIP ({proto})", None))
+            continue
+
+        params = {k: v[0] for k, v in urllib.parse.parse_qs(query, keep_blank_values=True).items()}
+        uname = f"u{i + 1}"
+        out_tag = f"out_{i + 1}"
+        accounts.append({"user": uname, "pass": "x"})
+        ob = build_xray_outbound(user, host, port, params)
+        ob["tag"] = out_tag
+        outbounds.append(ob)
+        rules.append({"type": "field", "user": [uname], "outboundTag": out_tag})
+        vless_items.append((i + 1, line, proto, host, port, tag, uname))
+
+    if not outbounds:
+        return results
+
+    remote_port = 21000
+    local_port = find_free_port()
+    cfg = {
+        "log": {"loglevel": "none"},
+        "inbounds": [
+            {
+                "listen": "127.0.0.1",
+                "port": remote_port,
+                "protocol": "socks",
+                "settings": {"auth": "password", "accounts": accounts, "udp": False},
+            }
+        ],
+        "outbounds": outbounds,
+        "routing": {"rules": rules},
+    }
+
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tmp:
+        json.dump(cfg, tmp)
+        cfg_path = Path(tmp.name)
+
+    proc = None
+    try:
+        subprocess.run([str(adb_path), "push", str(cfg_path), "/data/local/tmp/xray_cfg.json"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run([str(adb_path), "forward", f"tcp:{local_port}", f"tcp:{remote_port}"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run([str(adb_path), "shell", "pkill -f '/data/local/tmp/xray' || true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc = subprocess.Popen(
+            [str(adb_path), "shell", "/data/local/tmp/xray run -c /data/local/tmp/xray_cfg.json"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        time.sleep(0.8)
+
+        def _probe(item: tuple[int, str, str, str, int, str, str]) -> ServerResult:
+            idx, raw, proto, host, port, tag, uname = item
+            try:
+                code, ms = socks5_http_get(local_port, target_host, target_port, target_path, timeout, username=uname)
+                if 200 <= code < 400:
+                    return ServerResult(idx, raw, proto, host, port, tag, f"OK ({code})", ms)
+                return ServerResult(idx, raw, proto, host, port, tag, f"FAIL (HTTP {code})", None)
+            except Exception as exc:
+                return ServerResult(idx, raw, proto, host, port, tag, f"FAIL ({type(exc).__name__})", None)
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futs = [pool.submit(_probe, it) for it in vless_items]
+            for f in as_completed(futs):
+                results.append(f.result())
+    finally:
+        subprocess.run([str(adb_path), "shell", "pkill -f '/data/local/tmp/xray' || true"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run([str(adb_path), "forward", "--remove", f"tcp:{local_port}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+        cfg_path.unlink(missing_ok=True)
+
+    return results
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Проверка реального пинга серверов подписки Happ (via proxy GET)")
     parser.add_argument(
@@ -231,15 +348,12 @@ def main() -> int:
         help="Путь к файлу или URL подписки (по умолчанию: HappVPNConfigs.txt рядом со скриптом)",
     )
     parser.add_argument("--xray", default=str(DEFAULT_XRAY), help="Путь к xray.exe")
+    parser.add_argument("--adb", action="store_true", help="Проверять через подключённый Android-телефон по ADB")
+    parser.add_argument("--adb-bin", default=str(DEFAULT_ADB), help="Путь к adb.exe")
     parser.add_argument("--url", default="http://cp.cloudflare.com/generate_204", help="URL для GET-проверки через прокси")
     parser.add_argument("-t", "--timeout", type=float, default=3.0, help="Таймаут GET в секундах (по умолчанию: 3.0)")
     parser.add_argument("-w", "--workers", type=int, default=24, help="Количество потоков (по умолчанию: 24)")
     args = parser.parse_args()
-
-    xray_path = Path(args.xray)
-    if not xray_path.is_file():
-        print(f"Не найден xray.exe: {xray_path}", file=sys.stderr)
-        return 1
 
     lines = load_lines(args.source)
     config_lines = [line for line in lines if CONFIG_LINE_RE.match(line.strip())]
@@ -247,16 +361,28 @@ def main() -> int:
         print("Серверы не найдены.", file=sys.stderr)
         return 1
 
-    results: list[ServerResult] = []
-    with ThreadPoolExecutor(max_workers=args.workers) as pool:
-        futures = [
-            pool.submit(check_via_proxy, i + 1, line, xray_path, args.url, args.timeout)
-            for i, line in enumerate(config_lines)
-        ]
-        for fut in as_completed(futures):
-            res = fut.result()
-            if res is not None:
-                results.append(res)
+    if args.adb:
+        adb_path = Path(args.adb_bin)
+        if not adb_path.is_file():
+            print(f"Не найден adb.exe: {adb_path}", file=sys.stderr)
+            return 1
+        results = run_adb_check(config_lines, adb_path, args.url, args.timeout, args.workers)
+    else:
+        xray_path = Path(args.xray)
+        if not xray_path.is_file():
+            print(f"Не найден xray.exe: {xray_path}", file=sys.stderr)
+            return 1
+
+        results = []
+        with ThreadPoolExecutor(max_workers=args.workers) as pool:
+            futures = [
+                pool.submit(check_via_proxy, i + 1, line, xray_path, args.url, args.timeout)
+                for i, line in enumerate(config_lines)
+            ]
+            for fut in as_completed(futures):
+                res = fut.result()
+                if res is not None:
+                    results.append(res)
 
     results.sort(key=lambda r: (r.latency_ms is None, r.latency_ms or 999999, r.index))
 
